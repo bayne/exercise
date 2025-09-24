@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Line Chart</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #f0f2f5;
+        }
+
+        .chart-container {
+            width: 80%;
+            max-width: 700px;
+            position: relative;
+        }
+
+        .latest-value {
+            position: absolute;
+            right: -80px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 24px;
+            font-weight: bold;
+            color: rgb(75, 192, 192);
+        }
+    </style>
+</head>
+<body>
+
+<div class="chart-container">
+    <canvas id="liveChart"></canvas>
+    <div id="latestValue" class="latest-value">--</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@^3"></script>
+<script src="https://cdn.jsdelivr.net/npm/moment@^2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-moment@^1"></script>
+
+<script>
+    const ctx = document.getElementById('liveChart').getContext('2d');
+
+    const bpmChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Live Data',
+                data: [],
+                borderColor: 'rgb(75, 192, 192)',
+                backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                borderWidth: 2,
+                tension: 0.4,
+                spanGaps: false
+            }]
+        },
+        options: {
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    max: 200,
+                    min: 50,
+                },
+                x: {
+                    type: 'time',
+                    time: {
+                        ticks: {
+                            source: 'labels',
+                            stepSize: 1
+                        },
+                        unit: 'second',
+                        displayFormats: {
+                            second: 'HH:mm:ss'
+                        },
+                        round: 'second'
+                    }
+                }
+            },
+            animation: {
+                duration: 200 // Smoother animation for updates
+            }
+        }
+    });
+
+    let lastTime = null;
+
+    async function addData() {
+        const r = await fetch("http://127.0.0.1:5000/data")
+        const json = await r.json()
+
+        const newTime = json['time']
+        const now = new Date();
+        now.setMilliseconds(0);
+        bpmChart.data.labels = Array.from({length: 15}, (_, i) => new Date(now - (14 - i) * 1000));
+        if (newTime !== lastTime) {
+            bpmChart.data.datasets[0].data.push({
+                x: now,
+                y: json['value'],
+            });
+        }
+
+        const fifteenSecondsAgo = now.getTime() - 15000;
+        const average = bpmChart.data.datasets[0].data.reduce((sum, point) => sum + point.y, 0)
+            / bpmChart.data.datasets[0].data.length;
+
+        bpmChart.data.datasets[0].data = bpmChart.data.datasets[0].data.filter(point =>
+            new Date(point.x).getTime() > fifteenSecondsAgo
+        );
+        bpmChart.data.datasets[0].data.push({
+            x: new Date(fifteenSecondsAgo),
+            y: average
+        });
+        bpmChart.data.datasets[0].data.sort((a, b) => new Date(a.x) - new Date(b.x));
+        const latestValue = document.getElementById('latestValue');
+        latestValue.textContent = json['value'] + ' bpm';
+        bpmChart.update();
+        lastTime = newTime;
+    }
+    setInterval(addData, 1000);
+</script>
+</body>
+</html>
